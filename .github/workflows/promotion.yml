@@ -1,0 +1,40 @@
+name: Promotion
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  policy:
+    name: Promotion policy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require local next
+        env:
+          SOURCE: ${{ github.head_ref }}
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          [[ "$SOURCE" == next && "$SOURCE_REPO" == "$GITHUB_REPOSITORY" ]]
+  verify:
+    name: Delivery verification
+    needs: policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check proposed merge and run all suites
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git cat-file -p HEAD | grep '^parent ' | head -2)" = "$(printf 'parent %s\nparent %s' "$BASE_SHA" "$HEAD_SHA")"
+          mvn -B -ntp clean verify
+          python3 .github/verify.py
