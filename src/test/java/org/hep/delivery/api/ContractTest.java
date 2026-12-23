@@ -56,4 +56,43 @@ class ContractTest {
         assertEquals(1, status.history().size());
         assertThrows(UnsupportedOperationException.class, () -> status.history().clear());
     }
+
+    @Test
+    void identifierErrors() {
+        for (String raw : new String[] { null, "", " ", "\t" }) {
+            assertThrows(IllegalArgumentException.class, () -> new TrackingId(raw));
+            assertThrows(IllegalArgumentException.class, () -> new SourceId(raw));
+            assertThrows(IllegalArgumentException.class, () -> new DestinationRef(raw));
+            assertThrows(IllegalArgumentException.class, () -> new DocumentRef(raw));
+            assertThrows(IllegalArgumentException.class, () -> DeliveryExecution.requireAuthorizationId(raw));
+        }
+        assertEquals(" Op ", DeliveryExecution.requireAuthorizationId(" Op "));
+        assertThrows(NullPointerException.class, () -> new Transaction(null, request, Optional.empty()));
+        assertThrows(NullPointerException.class, () -> new RetryPolicy(java.util.Arrays.asList(Duration.ZERO, null)));
+    }
+
+    @Test
+    void terminalOutcomes() {
+        assertEquals(java.util.Set.of(DeliveryState.DELIVERED, DeliveryState.FAILED,
+                        DeliveryState.EXHAUSTED, DeliveryState.UNCERTAIN),
+                java.util.Arrays.stream(DeliveryState.values()).filter(DeliveryState::terminal)
+                        .collect(java.util.stream.Collectors.toSet()));
+        assertEquals(7, DeliveryState.values().length);
+    }
+
+    @Test
+    void publicationContract() throws NoSuchMethodException {
+        var transaction = new Transaction(id, request, Optional.empty());
+        var done = new Attempt(1, Instant.EPOCH, Instant.EPOCH, DeliveryResult.SUCCESS);
+        var snapshot = new Status(transaction, 2, DeliveryState.DELIVERED, List.of(done), Optional.empty());
+        var lost = new IllegalStateException("Missing acknowledgement");
+        var failure = new PublicationException(snapshot, lost);
+        assertSame(snapshot, failure.pending());
+        assertSame(lost, failure.getCause());
+        assertThrows(NullPointerException.class, () -> new PublicationException(null, lost));
+        assertThrows(IllegalArgumentException.class,
+                () -> new Status(transaction, -1, DeliveryState.READY, List.of(), Optional.empty()));
+        assertEquals(boolean.class, DeliveryExecution.class
+                .getMethod("recoverPublication", TrackingId.class).getReturnType());
+    }
 }
